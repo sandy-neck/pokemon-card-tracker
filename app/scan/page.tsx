@@ -82,6 +82,8 @@ export default function ScanPage() {
           ai_description: result.ai_description,
           ai_valuation_notes: result.ai_valuation_notes,
           current_value: result.estimated_value_usd,
+          language: result.language || 'English',
+          original_name: result.original_name || null,
         })
         .select()
         .single()
@@ -155,6 +157,11 @@ export default function ScanPage() {
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="text-white font-bold text-xl">{result.name}</h2>
+                {result.language && result.language !== 'English' && result.original_name && (
+                  <p className="text-zinc-500 text-xs truncate">
+                    {result.original_name} · translated from {result.language}
+                  </p>
+                )}
                 <p className="text-zinc-400 text-sm truncate">
                   {result.set_name}{result.card_number ? ` · ${result.card_number}` : ''}
                 </p>

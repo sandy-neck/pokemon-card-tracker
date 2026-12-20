@@ -18,6 +18,40 @@ function conditionBadge(condition: string | null) {
   return 'bg-red-900/60 text-red-400'
 }
 
+const CARD_TYPES = ['Pokemon', 'Trainer', 'Energy']
+const POKEMON_TYPES = ['Fire', 'Water', 'Grass', 'Lightning', 'Psychic', 'Fighting', 'Darkness', 'Metal', 'Dragon', 'Fairy', 'Colorless', '']
+const CONDITIONS = ['Mint', 'Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged']
+
+type EditForm = {
+  name: string
+  set_name: string
+  card_number: string
+  rarity: string
+  hp: string
+  card_type: string
+  pokemon_type: string
+  condition: string
+  condition_notes: string
+  language: string
+  original_name: string
+}
+
+function toEditForm(card: Card): EditForm {
+  return {
+    name: card.name ?? '',
+    set_name: card.set_name ?? '',
+    card_number: card.card_number ?? '',
+    rarity: card.rarity ?? '',
+    hp: card.hp ?? '',
+    card_type: card.card_type ?? '',
+    pokemon_type: card.pokemon_type ?? '',
+    condition: card.condition ?? '',
+    condition_notes: card.condition_notes ?? '',
+    language: card.language ?? 'English',
+    original_name: card.original_name ?? '',
+  }
+}
+
 export default function CardDetailPage() {
   const { id } = useParams<{ id: string }>()
   const router = useRouter()
@@ -26,6 +60,10 @@ export default function CardDetailPage() {
   const [loading, setLoading] = useState(true)
   const [revaluing, setRevaluing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [form, setForm] = useState<EditForm | null>(null)
+  const [statusMsg, setStatusMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
 
   const loadCard = useCallback(async () => {
     const [cardRes, snapshotsRes] = await Promise.all([
@@ -42,6 +80,7 @@ export default function CardDetailPage() {
   async function handleRevalue() {
     if (!card) return
     setRevaluing(true)
+    setStatusMsg(null)
     try {
       const res = await fetch('/api/revalue', {
         method: 'POST',
@@ -52,6 +91,7 @@ export default function CardDetailPage() {
           cardNumber: card.card_number,
           rarity: card.rarity,
           condition: card.condition,
+          language: card.language,
         }),
       })
       const data = await res.json()
@@ -61,17 +101,62 @@ export default function CardDetailPage() {
         const update: Record<string, unknown> = { current_value: newValue, updated_at: new Date().toISOString() }
         if (data.official_image_url) update.image_url = data.official_image_url
 
-        await Promise.all([
-          supabase.from('cards').update(update).eq('id', card.id),
-          supabase.from('price_snapshots').insert({ card_id: card.id, estimated_value: newValue, notes: data.notes }),
-        ])
+        const { error } = await supabase.from('cards').update(update).eq('id', card.id)
+        if (error) throw error
+        await supabase.from('price_snapshots').insert({ card_id: card.id, estimated_value: newValue, notes: data.notes })
+        setStatusMsg({ type: 'success', text: `Re-valued at $${newValue.toFixed(2)}.` })
+      } else {
+        setStatusMsg({ type: 'error', text: 'Re-value returned no usable value. Please try again.' })
       }
 
       await loadCard()
     } catch {
-      alert('Re-value failed. Please try again.')
+      setStatusMsg({ type: 'error', text: 'Re-value failed. Please try again.' })
     }
     setRevaluing(false)
+  }
+
+  function startEdit() {
+    if (!card) return
+    setForm(toEditForm(card))
+    setStatusMsg(null)
+    setEditing(true)
+  }
+
+  function cancelEdit() {
+    setEditing(false)
+    setForm(null)
+  }
+
+  async function handleSaveEdit() {
+    if (!card || !form) return
+    setSaving(true)
+    setStatusMsg(null)
+    try {
+      const update = {
+        name: form.name,
+        set_name: form.set_name || null,
+        card_number: form.card_number || null,
+        rarity: form.rarity || null,
+        hp: form.hp || null,
+        card_type: form.card_type || null,
+        pokemon_type: form.pokemon_type || null,
+        condition: form.condition || null,
+        condition_notes: form.condition_notes || null,
+        language: form.language || 'English',
+        original_name: form.original_name || null,
+        updated_at: new Date().toISOString(),
+      }
+      const { error } = await supabase.from('cards').update(update).eq('id', card.id)
+      if (error) throw error
+      setStatusMsg({ type: 'success', text: 'Card details updated.' })
+      setEditing(false)
+      setForm(null)
+      await loadCard()
+    } catch {
+      setStatusMsg({ type: 'error', text: 'Failed to save changes. Please try again.' })
+    }
+    setSaving(false)
   }
 
   async function handleDelete() {
@@ -103,6 +188,8 @@ export default function CardDetailPage() {
     )
   }
 
+  const isTranslated = card.language && card.language !== 'English' && card.original_name
+
   const details = [
     { label: 'Rarity', value: card.rarity },
     { label: 'Card Type', value: card.card_type },
@@ -110,6 +197,8 @@ export default function CardDetailPage() {
     { label: 'HP', value: card.hp },
     { label: 'Set', value: card.set_name },
     { label: 'Number', value: card.card_number },
+    { label: 'Language', value: card.language && card.language !== 'English' ? card.language : null },
+    { label: 'Original Name', value: isTranslated ? card.original_name : null },
   ]
 
   return (
@@ -138,15 +227,32 @@ export default function CardDetailPage() {
       </div>
 
       <div className="px-4 space-y-4">
+        {statusMsg && (
+          <div
+            className={`rounded-xl p-3 text-sm border ${
+              statusMsg.type === 'error'
+                ? 'bg-red-900/30 border-red-800 text-red-400'
+                : 'bg-green-900/30 border-green-800 text-green-400'
+            }`}
+          >
+            {statusMsg.text}
+          </div>
+        )}
+
         {/* Name + Value */}
-        <div>
-          <h1 className="text-2xl font-bold text-white">{card.name}</h1>
-          {card.set_name && (
-            <p className="text-zinc-400 text-sm">
-              {card.set_name}{card.card_number ? ` · ${card.card_number}` : ''}
-            </p>
-          )}
-        </div>
+        {!editing && (
+          <div>
+            <h1 className="text-2xl font-bold text-white">{card.name}</h1>
+            {isTranslated && (
+              <p className="text-zinc-500 text-sm">{card.original_name} · {card.language}</p>
+            )}
+            {card.set_name && (
+              <p className="text-zinc-400 text-sm">
+                {card.set_name}{card.card_number ? ` · ${card.card_number}` : ''}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Value Card */}
         <div className="bg-zinc-900 rounded-2xl p-4 border border-zinc-800">
@@ -161,25 +267,164 @@ export default function CardDetailPage() {
           </button>
         </div>
 
-        {/* Details */}
+        {/* Details / Edit Form */}
         <div className="bg-zinc-900 rounded-2xl p-4 border border-zinc-800 space-y-3">
-          <h2 className="text-white font-semibold">Card Details</h2>
-          {details.map(({ label, value }) =>
-            value ? (
-              <div key={label} className="flex justify-between text-sm">
-                <span className="text-zinc-400">{label}</span>
-                <span className="text-white">{value}</span>
-              </div>
-            ) : null
-          )}
-          <div className="flex justify-between items-center text-sm">
-            <span className="text-zinc-400">Condition</span>
-            <span className={`text-xs px-2 py-1 rounded-full ${conditionBadge(card.condition)}`}>
-              {card.condition || 'Unknown'}
-            </span>
+          <div className="flex items-center justify-between">
+            <h2 className="text-white font-semibold">Card Details</h2>
+            {!editing && (
+              <button onClick={startEdit} className="text-amber-400 text-sm">
+                ✏️ Edit
+              </button>
+            )}
           </div>
-          {card.condition_notes && (
-            <p className="text-zinc-400 text-xs border-t border-zinc-800 pt-3">{card.condition_notes}</p>
+
+          {editing && form ? (
+            <div className="space-y-3">
+              <div>
+                <label className="text-zinc-400 text-xs">Name</label>
+                <input
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-zinc-400 text-xs">Set</label>
+                  <input
+                    value={form.set_name}
+                    onChange={(e) => setForm({ ...form, set_name: e.target.value })}
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="text-zinc-400 text-xs">Number</label>
+                  <input
+                    value={form.card_number}
+                    onChange={(e) => setForm({ ...form, card_number: e.target.value })}
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-zinc-400 text-xs">Rarity</label>
+                  <input
+                    value={form.rarity}
+                    onChange={(e) => setForm({ ...form, rarity: e.target.value })}
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="text-zinc-400 text-xs">HP</label>
+                  <input
+                    value={form.hp}
+                    onChange={(e) => setForm({ ...form, hp: e.target.value })}
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-zinc-400 text-xs">Card Type</label>
+                  <select
+                    value={form.card_type}
+                    onChange={(e) => setForm({ ...form, card_type: e.target.value })}
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                  >
+                    <option value="">—</option>
+                    {CARD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-zinc-400 text-xs">Pokémon Type</label>
+                  <select
+                    value={form.pokemon_type}
+                    onChange={(e) => setForm({ ...form, pokemon_type: e.target.value })}
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                  >
+                    {POKEMON_TYPES.map((t) => <option key={t || 'none'} value={t}>{t || '—'}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="text-zinc-400 text-xs">Condition</label>
+                <select
+                  value={form.condition}
+                  onChange={(e) => setForm({ ...form, condition: e.target.value })}
+                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                >
+                  <option value="">—</option>
+                  {CONDITIONS.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="text-zinc-400 text-xs">Condition Notes</label>
+                <textarea
+                  value={form.condition_notes}
+                  onChange={(e) => setForm({ ...form, condition_notes: e.target.value })}
+                  rows={2}
+                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-zinc-400 text-xs">Language</label>
+                  <input
+                    value={form.language}
+                    onChange={(e) => setForm({ ...form, language: e.target.value })}
+                    placeholder="English"
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="text-zinc-400 text-xs">Original Name</label>
+                  <input
+                    value={form.original_name}
+                    onChange={(e) => setForm({ ...form, original_name: e.target.value })}
+                    placeholder="(if not English)"
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-1">
+                <button
+                  onClick={cancelEdit}
+                  disabled={saving}
+                  className="flex-1 py-2 rounded-xl border border-zinc-700 text-zinc-300 text-sm font-medium disabled:opacity-40"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSaveEdit}
+                  disabled={saving}
+                  className="flex-[2] py-2 rounded-xl bg-amber-400 text-black text-sm font-bold disabled:opacity-40"
+                >
+                  {saving ? 'Saving...' : 'Save'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {details.map(({ label, value }) =>
+                value ? (
+                  <div key={label} className="flex justify-between text-sm">
+                    <span className="text-zinc-400">{label}</span>
+                    <span className="text-white">{value}</span>
+                  </div>
+                ) : null
+              )}
+              <div className="flex justify-between items-center text-sm">
+                <span className="text-zinc-400">Condition</span>
+                <span className={`text-xs px-2 py-1 rounded-full ${conditionBadge(card.condition)}`}>
+                  {card.condition || 'Unknown'}
+                </span>
+              </div>
+              {card.condition_notes && (
+                <p className="text-zinc-400 text-xs border-t border-zinc-800 pt-3">{card.condition_notes}</p>
+              )}
+            </>
           )}
         </div>
 

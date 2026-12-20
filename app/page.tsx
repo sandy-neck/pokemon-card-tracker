@@ -110,7 +110,7 @@ export default function DashboardPage() {
         const res = await fetch('/api/revalue', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cardName: card.name, setName: card.set_name, cardNumber: card.card_number, rarity: card.rarity, condition: card.condition }),
+          body: JSON.stringify({ cardName: card.name, setName: card.set_name, cardNumber: card.card_number, rarity: card.rarity, condition: card.condition, language: card.language }),
         })
         const data = await res.json()
         const newValue = Number(data.estimated_value_usd)

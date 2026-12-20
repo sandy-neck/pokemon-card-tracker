@@ -13,6 +13,8 @@ export interface Card {
   ai_description: string | null
   ai_valuation_notes: string | null
   current_value: number
+  language: string | null
+  original_name: string | null
   created_at: string
   updated_at: string
 }
@@ -46,4 +48,6 @@ export interface ScanResult {
   ai_description: string
   ai_valuation_notes: string
   official_image_url: string | null
+  language: string
+  original_name: string | null
 }

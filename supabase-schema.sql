@@ -19,9 +19,15 @@ CREATE TABLE IF NOT EXISTS cards (
   ai_description TEXT,
   ai_valuation_notes TEXT,
   current_value DECIMAL(10, 2) DEFAULT 0,
+  language TEXT DEFAULT 'English',
+  original_name TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Migration for existing databases (already applied to production on 2026-12-20):
+-- ALTER TABLE cards ADD COLUMN IF NOT EXISTS language TEXT DEFAULT 'English';
+-- ALTER TABLE cards ADD COLUMN IF NOT EXISTS original_name TEXT;
 
 -- Price snapshots: every time a card is valued, store it here
 CREATE TABLE IF NOT EXISTS price_snapshots (
