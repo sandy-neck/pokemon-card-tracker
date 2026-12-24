@@ -1,7 +1,5 @@
 'use client'
 
-export const dynamic = 'force-dynamic'
-
 import { useEffect, useState, useCallback } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -11,31 +9,9 @@ import PortfolioChart from '@/components/PortfolioChart'
 import Podium from '@/components/Podium'
 import RarityChart from '@/components/RarityChart'
 import Milestones from '@/components/Milestones'
+import { conditionScore, rarityRank } from '@/lib/cardUtils'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
-
-function conditionScore(condition: string | null): number {
-  if (!condition) return 50
-  const c = condition.toLowerCase()
-  if (c.includes('mint')) return 100
-  if (c.includes('lightly')) return 70
-  if (c.includes('moderately')) return 45
-  if (c.includes('heavily')) return 20
-  if (c.includes('damaged')) return 5
-  return 50
-}
-
-function rarityRank(rarity: string | null): number {
-  if (!rarity) return 0
-  const r = rarity.toLowerCase()
-  if (r.includes('secret')) return 6
-  if (r.includes('ultra')) return 5
-  if (r.includes('holo')) return 4
-  if (r.includes('rare')) return 3
-  if (r.includes('uncommon')) return 2
-  if (r.includes('common')) return 1
-  return 0
-}
 
 function weeksStar(cards: Card[]): Card | null {
   if (cards.length === 0) return null

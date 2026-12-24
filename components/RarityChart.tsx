@@ -2,6 +2,7 @@
 
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts'
 import { Card } from '@/lib/types'
+import { normalizeRarity } from '@/lib/cardUtils'
 
 const RARITY_COLORS: Record<string, string> = {
   'Common': '#71717a',
@@ -11,18 +12,6 @@ const RARITY_COLORS: Record<string, string> = {
   'Ultra Rare': '#f59e0b',
   'Secret Rare': '#ef4444',
   'Other': '#64748b',
-}
-
-function normalizeRarity(rarity: string | null): string {
-  if (!rarity) return 'Other'
-  const r = rarity.toLowerCase()
-  if (r.includes('secret')) return 'Secret Rare'
-  if (r.includes('ultra')) return 'Ultra Rare'
-  if (r.includes('holo')) return 'Holo Rare'
-  if (r.includes('rare')) return 'Rare'
-  if (r.includes('uncommon')) return 'Uncommon'
-  if (r.includes('common')) return 'Common'
-  return 'Other'
 }
 
 interface Props {

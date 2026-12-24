@@ -1,22 +1,12 @@
 'use client'
 
-export const dynamic = 'force-dynamic'
-
 import { useCallback, useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Image from 'next/image'
 import { supabase } from '@/lib/supabase'
 import { Card, PriceSnapshot } from '@/lib/types'
 import PriceChart from '@/components/PriceChart'
-
-function conditionBadge(condition: string | null) {
-  if (!condition) return 'bg-zinc-700 text-zinc-400'
-  const c = condition.toLowerCase()
-  if (c.includes('mint')) return 'bg-green-900/60 text-green-400'
-  if (c.includes('lightly')) return 'bg-yellow-900/60 text-yellow-400'
-  if (c.includes('moderately')) return 'bg-orange-900/60 text-orange-400'
-  return 'bg-red-900/60 text-red-400'
-}
+import { conditionBadge } from '@/lib/cardUtils'
 
 const CARD_TYPES = ['Pokemon', 'Trainer', 'Energy']
 const POKEMON_TYPES = ['Fire', 'Water', 'Grass', 'Lightning', 'Psychic', 'Fighting', 'Darkness', 'Metal', 'Dragon', 'Fairy', 'Colorless', '']
@@ -162,14 +152,21 @@ export default function CardDetailPage() {
   async function handleDelete() {
     if (!card || !confirm(`Remove ${card.name} from your collection?`)) return
     setDeleting(true)
+    setStatusMsg(null)
 
-    if (card.image_url?.includes('/card-images/')) {
-      const path = card.image_url.split('/card-images/')[1]
-      if (path) await supabase.storage.from('card-images').remove([path])
+    try {
+      if (card.image_url?.includes('/card-images/')) {
+        const path = card.image_url.split('/card-images/')[1]
+        if (path) await supabase.storage.from('card-images').remove([path])
+      }
+
+      const { error } = await supabase.from('cards').delete().eq('id', card.id)
+      if (error) throw error
+      router.push('/cards')
+    } catch {
+      setStatusMsg({ type: 'error', text: 'Failed to remove card. Please try again.' })
+      setDeleting(false)
     }
-
-    await supabase.from('cards').delete().eq('id', card.id)
-    router.push('/cards')
   }
 
   if (loading) {

@@ -1,59 +1,11 @@
 'use client'
 
-export const dynamic = 'force-dynamic'
-
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { supabase } from '@/lib/supabase'
 import { Card } from '@/lib/types'
-
-function conditionBadge(condition: string | null) {
-  if (!condition) return 'bg-zinc-700 text-zinc-400'
-  const c = condition.toLowerCase()
-  if (c.includes('mint')) return 'bg-green-900/60 text-green-400'
-  if (c.includes('lightly')) return 'bg-yellow-900/60 text-yellow-400'
-  if (c.includes('moderately')) return 'bg-orange-900/60 text-orange-400'
-  return 'bg-red-900/60 text-red-400'
-}
-
-function rarityRank(rarity: string | null): number {
-  if (!rarity) return 0
-  const r = rarity.toLowerCase()
-  if (r.includes('secret')) return 6
-  if (r.includes('ultra')) return 5
-  if (r.includes('holo')) return 4
-  if (r.includes('rare')) return 3
-  if (r.includes('uncommon')) return 2
-  if (r.includes('common')) return 1
-  return 0
-}
-
-type SortKey = 'value_desc' | 'value_asc' | 'name' | 'rarity' | 'newest'
-
-const SORT_OPTIONS: { key: SortKey; label: string }[] = [
-  { key: 'value_desc', label: 'Value ↓' },
-  { key: 'value_asc', label: 'Value ↑' },
-  { key: 'name', label: 'Name' },
-  { key: 'rarity', label: 'Rarity' },
-  { key: 'newest', label: 'Newest' },
-]
-
-function sortCards(cards: Card[], key: SortKey): Card[] {
-  const sorted = [...cards]
-  switch (key) {
-    case 'value_desc':
-      return sorted.sort((a, b) => (Number(b.current_value) || 0) - (Number(a.current_value) || 0))
-    case 'value_asc':
-      return sorted.sort((a, b) => (Number(a.current_value) || 0) - (Number(b.current_value) || 0))
-    case 'name':
-      return sorted.sort((a, b) => a.name.localeCompare(b.name))
-    case 'rarity':
-      return sorted.sort((a, b) => rarityRank(b.rarity) - rarityRank(a.rarity))
-    case 'newest':
-      return sorted.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-  }
-}
+import { conditionBadge, sortCards, SortKey, SORT_OPTIONS } from '@/lib/cardUtils'
 
 export default function CardsPage() {
   const [cards, setCards] = useState<Card[]>([])
@@ -144,7 +96,7 @@ export default function CardsPage() {
                     style={{ aspectRatio: '2/3' }}
                   />
                 ) : (
-                  <div className="flex items-center justify-center bg-zinc-800 text-4xl" style={{ aspectRatio: '2/3' }}>
+                  <div className="flex items-center justify-center bg-zinc-800 text-6xl" style={{ aspectRatio: '2/3' }}>
                     🃏
                   </div>
                 )}

@@ -37,10 +37,10 @@ export default function Podium({ cards }: Props) {
                     alt={card.name}
                     width={80}
                     height={112}
-                    className={`rounded-lg object-cover shadow-lg ${rank === 0 ? 'w-20 h-28' : 'w-16 h-22'}`}
+                    className={`rounded-lg object-cover shadow-lg ${rank === 0 ? 'w-20 h-28' : 'w-16 h-24'}`}
                   />
                 ) : (
-                  <div className={`bg-zinc-800 rounded-lg flex items-center justify-center text-3xl shadow-lg ${rank === 0 ? 'w-20 h-28' : 'w-16 h-22'}`}>
+                  <div className={`bg-zinc-800 rounded-lg flex items-center justify-center text-3xl shadow-lg ${rank === 0 ? 'w-20 h-28' : 'w-16 h-24'}`}>
                     🃏
                   </div>
                 )}

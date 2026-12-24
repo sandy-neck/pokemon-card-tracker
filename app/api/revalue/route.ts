@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { NextResponse } from 'next/server'
 import { fetchOfficialImage } from '@/lib/pokemon-tcg'
+import { parseJsonResponse, toUsd } from '@/lib/ai'
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -47,8 +48,8 @@ Return ONLY a JSON object:
       return NextResponse.json({ error: 'Unexpected AI response' }, { status: 500 })
     }
 
-    const cleaned = content.text.trim().replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '')
-    const result = JSON.parse(cleaned)
+    const result = parseJsonResponse(content.text)
+    result.estimated_value_usd = toUsd(result.estimated_value_usd)
     return NextResponse.json({ ...result, official_image_url })
   } catch (error) {
     console.error('Revalue error:', error)

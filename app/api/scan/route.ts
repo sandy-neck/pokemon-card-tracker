@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { NextResponse } from 'next/server'
 import { fetchOfficialImage } from '@/lib/pokemon-tcg'
+import { parseJsonResponse, toUsd } from '@/lib/ai'
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -65,11 +66,15 @@ Return ONLY the JSON object. No markdown, no code blocks, no other text.`,
       return NextResponse.json({ error: 'Unexpected response from AI' }, { status: 500 })
     }
 
-    const cleaned = content.text.trim().replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '')
-    const result = JSON.parse(cleaned)
+    const result = parseJsonResponse(content.text)
+    result.estimated_value_usd = toUsd(result.estimated_value_usd)
 
     // Fetch official card image from Pokémon TCG API — search by the English name
-    const official_image_url = await fetchOfficialImage(result.name, result.set_name, result.card_number)
+    const official_image_url = await fetchOfficialImage(
+      result.name as string,
+      result.set_name as string,
+      result.card_number as string
+    )
 
     return NextResponse.json({ ...result, official_image_url })
   } catch (error) {

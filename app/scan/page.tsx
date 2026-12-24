@@ -1,8 +1,6 @@
 'use client'
 
-export const dynamic = 'force-dynamic'
-
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { ScanResult } from '@/lib/types'
@@ -25,6 +23,14 @@ export default function ScanPage() {
   const [capturedUrl, setCapturedUrl] = useState<string | null>(null)
   const [result, setResult] = useState<ScanResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  // Revoke the captured image's object URL whenever it changes or the page unmounts,
+  // so we don't leak blob memory across repeated scan/retake cycles.
+  useEffect(() => {
+    return () => {
+      if (capturedUrl) URL.revokeObjectURL(capturedUrl)
+    }
+  }, [capturedUrl])
 
   async function handleCapture(blob: Blob, base64: string) {
     setCapturedBlob(blob)
