@@ -46,10 +46,8 @@ CREATE TABLE IF NOT EXISTS portfolio_snapshots (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Disable RLS — this is a personal app with no authentication needed
-ALTER TABLE cards DISABLE ROW LEVEL SECURITY;
-ALTER TABLE price_snapshots DISABLE ROW LEVEL SECURITY;
-ALTER TABLE portfolio_snapshots DISABLE ROW LEVEL SECURITY;
+-- Row-level security: after running this file, also run
+-- supabase/migrations/20261224000000_enable_rls.sql
 
 -- ============================================
 -- Storage bucket for card images
