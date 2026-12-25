@@ -1,10 +1,8 @@
 import { supabase } from '@/lib/supabase'
 
-const MAX_WIDTH = 900
-
-export async function shrinkPhoto(file: Blob): Promise<Blob> {
+export async function shrinkPhoto(file: Blob, maxWidth = 900): Promise<Blob> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-  const scale = Math.min(1, MAX_WIDTH / bitmap.width)
+  const scale = Math.min(1, maxWidth / bitmap.width)
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(bitmap.width * scale)
   canvas.height = Math.round(bitmap.height * scale)
@@ -13,6 +11,15 @@ export async function shrinkPhoto(file: Blob): Promise<Blob> {
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not read photo'))), 'image/jpeg', 0.85)
   )
+}
+
+export async function toBase64(photo: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve((reader.result as string).split(',')[1])
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(photo)
+  })
 }
 
 export async function uploadPhoto(photo: Blob): Promise<string> {

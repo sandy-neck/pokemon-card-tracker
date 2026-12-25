@@ -52,7 +52,7 @@ export function valueHistory(snapshots: PriceSnapshot[]): { date: string; value:
   return Array.from(byDay, ([date, value]) => ({ date, value }))
 }
 
-export type SortKey = 'value_desc' | 'value_asc' | 'name' | 'rarity' | 'newest'
+export type SortKey = 'value_desc' | 'value_asc' | 'name' | 'rarity' | 'newest' | 'set' | 'condition'
 
 export const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: 'value_desc', label: 'Value ↓' },
@@ -73,6 +73,10 @@ export function sortCards(cards: Card[], key: SortKey): Card[] {
       return sorted.sort((a, b) => a.name.localeCompare(b.name))
     case 'rarity':
       return sorted.sort((a, b) => rarityRank(b.rarity) - rarityRank(a.rarity))
+    case 'set':
+      return sorted.sort((a, b) => Number(!a.set_name) - Number(!b.set_name) || (a.set_name ?? '').localeCompare(b.set_name ?? ''))
+    case 'condition':
+      return sorted.sort((a, b) => conditionScore(b.condition) - conditionScore(a.condition))
     case 'newest':
       return sorted.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
   }

@@ -11,6 +11,7 @@ import Milestones from '@/components/Milestones'
 import CardImage from '@/components/CardImage'
 import LoadError from '@/components/LoadError'
 import { CameraIcon, RefreshIcon } from '@/components/Icons'
+import { useRefreshOnFocus } from '@/lib/useRefreshOnFocus'
 import { conditionScore, normalizeRarity, rarityRank, valueHistory } from '@/lib/cardUtils'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -47,6 +48,7 @@ export default function DashboardPage() {
   }, [])
 
   useEffect(() => { loadData() }, [loadData])
+  useRefreshOnFocus(loadData)
 
   const totalValue = cards.reduce((sum, c) => sum + (Number(c.current_value) || 0), 0)
   const avgValue = cards.length > 0 ? totalValue / cards.length : 0
@@ -135,7 +137,7 @@ export default function DashboardPage() {
     )
   }
 
-  if (failed) return <LoadError />
+  if (failed && cards.length === 0) return <LoadError />
 
   // ── empty state ──────────────────────────────────────────────────────────
   if (cards.length === 0) {
@@ -153,7 +155,7 @@ export default function DashboardPage() {
 
   // ── main dashboard ────────────────────────────────────────────────────────
   return (
-    <div className="px-4 pt-6 max-w-lg mx-auto space-y-4" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
+    <div className="px-4 pt-6 max-w-lg mx-auto space-y-4 md:px-8 lg:max-w-6xl" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
 
       <div>
         <h1 className="text-2xl font-bold text-white">PokéTracker</h1>
@@ -167,6 +169,9 @@ export default function DashboardPage() {
           {statusMsg.text}
         </div>
       )}
+
+      <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-6 lg:items-start">
+      <div className="space-y-4 lg:space-y-6">
 
       {/* Total Value */}
       <div className="bg-zinc-900 rounded-2xl p-5 border border-zinc-800">
@@ -244,6 +249,9 @@ export default function DashboardPage() {
         </div>
       )}
 
+      </div>
+      <div className="space-y-4 lg:space-y-6">
+
       {/* Rarity Breakdown */}
       <div className="bg-zinc-900 rounded-2xl p-4 border border-zinc-800">
         <RarityChart cards={cards} />
@@ -300,6 +308,8 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      </div>
+      </div>
     </div>
   )
 }

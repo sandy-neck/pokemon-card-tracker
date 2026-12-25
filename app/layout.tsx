@@ -31,7 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
       </head>
       <body className={inter.className}>
-        <main className="min-h-screen bg-zinc-950 text-white">{children}</main>
+        <main className="min-h-screen bg-zinc-950 text-white md:pl-52">{children}</main>
         <Navigation />
       </body>
     </html>

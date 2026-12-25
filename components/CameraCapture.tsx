@@ -44,8 +44,13 @@ export default function CameraCapture({ onCapture }: Props) {
         setStreaming(true)
         setError(null)
       }
-    } catch {
-      setError('Camera access denied. Please allow camera access in your browser settings and try again.')
+    } catch (e) {
+      const noCamera = !(e instanceof DOMException) || e.name === 'NotFoundError' || e.name === 'OverconstrainedError'
+      setError(
+        noCamera
+          ? 'No camera on this device. Choose a photo of your card instead.'
+          : 'The camera is blocked. Allow it in your browser settings, or choose a photo of your card instead.'
+      )
     }
   }
 
@@ -92,9 +97,9 @@ export default function CameraCapture({ onCapture }: Props) {
         <p className="text-zinc-400 text-sm mb-4">{error}</p>
         <button
           onClick={() => { setError(null); startCamera() }}
-          className="bg-amber-400 text-black font-semibold px-5 py-2 rounded-xl text-sm"
+          className="text-amber-400 font-medium px-5 py-2 text-sm"
         >
-          Try Again
+          Try camera again
         </button>
       </div>
     )

@@ -9,6 +9,8 @@ import LoadError from '@/components/LoadError'
 import CardImage from '@/components/CardImage'
 import { BackIcon, CameraIcon, RefreshIcon } from '@/components/Icons'
 import { isOwnPhoto, shrinkPhoto, uploadPhoto } from '@/lib/photo'
+import { researchLinks } from '@/lib/research'
+import { loadReview } from '@/lib/reviewState'
 import { conditionBadge } from '@/lib/cardUtils'
 
 const CARD_TYPES = ['Pokemon', 'Trainer', 'Energy']
@@ -56,6 +58,7 @@ export default function CardDetailPage() {
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [addingPhoto, setAddingPhoto] = useState(false)
+  const [step, setStep] = useState<{ prev?: string; next?: string; position: string } | null>(null)
   const [failed, setFailed] = useState(false)
   const [form, setForm] = useState<EditForm | null>(null)
   const [statusMsg, setStatusMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
@@ -73,6 +76,22 @@ export default function CardDetailPage() {
   }, [id])
 
   useEffect(() => { loadCard() }, [loadCard])
+
+  useEffect(() => {
+    const { order } = loadReview()
+    const i = order.indexOf(id)
+    setStep(i < 0 ? null : { prev: order[i - 1], next: order[i + 1], position: `${i + 1} of ${order.length}` })
+  }, [id])
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (editing || e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.key === 'ArrowLeft' ? step?.prev : e.key === 'ArrowRight' ? step?.next : undefined
+      if (target) router.replace(`/cards/${target}`)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [step, editing, router])
 
   async function handleRevalue() {
     if (!card) return
@@ -220,15 +239,23 @@ export default function CardDetailPage() {
   ]
 
   return (
-    <div className="max-w-lg mx-auto" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
-      <div className="px-2 pt-4 mb-2">
+    <div className="max-w-lg mx-auto md:max-w-5xl md:px-4" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
+      <div className="px-2 pt-4 mb-2 flex items-center justify-between">
         <button onClick={() => router.back()} className="flex items-center gap-1 p-2 text-amber-400 text-sm">
           <BackIcon /> Back
         </button>
+        {step && (
+          <div className="hidden md:flex items-center gap-2 text-sm text-zinc-400">
+            <button disabled={!step.prev} onClick={() => router.replace(`/cards/${step.prev}`)} className="px-3 py-2 rounded-lg text-white hover:bg-zinc-900 disabled:opacity-30">← Previous</button>
+            <span className="tabular-nums">{step.position}</span>
+            <button disabled={!step.next} onClick={() => router.replace(`/cards/${step.next}`)} className="px-3 py-2 rounded-lg text-white hover:bg-zinc-900 disabled:opacity-30">Next →</button>
+          </div>
+        )}
       </div>
 
-      <div className="px-8 mb-6 flex flex-col items-center gap-3">
-        <CardImage card={card} width={220} className="w-[220px] rounded-xl shadow-2xl shadow-amber-400/10" />
+      <div className="md:grid md:grid-cols-[minmax(240px,2fr)_3fr] md:gap-6 md:items-start">
+      <div className="px-8 mb-6 flex flex-col items-center gap-3 md:px-4 md:sticky md:top-6">
+        <CardImage card={card} width={360} className="w-[220px] md:w-full md:max-w-[360px] rounded-xl shadow-2xl shadow-amber-400/10" />
         <label className={`flex items-center gap-2 px-4 py-2 rounded-full border border-zinc-700 text-zinc-300 text-sm cursor-pointer focus-within:border-amber-400 ${addingPhoto ? 'opacity-50' : ''}`}>
           <CameraIcon className="w-4 h-4" />
           {addingPhoto ? 'Saving photo...' : card.image_url ? 'Change photo' : 'Add photo'}
@@ -285,6 +312,18 @@ export default function CardDetailPage() {
             <RefreshIcon className={`w-4 h-4 ${revaluing ? 'animate-spin' : ''}`} />
             {revaluing ? 'Re-valuing...' : 'Re-value Card'}
           </button>
+        </div>
+
+        <div className="bg-zinc-900 rounded-2xl p-4 border border-zinc-800">
+          <h2 className="text-white font-semibold mb-3">Check real prices</h2>
+          <div className="grid grid-cols-3 gap-2">
+            {researchLinks(card).map(({ label, note, url }) => (
+              <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="rounded-xl border border-zinc-700 px-2 py-3 text-center hover:border-amber-400 transition-colors">
+                <span className="block text-white text-sm font-medium">{label}</span>
+                <span className="block text-zinc-400 text-xs mt-0.5">{note}</span>
+              </a>
+            ))}
+          </div>
         </div>
 
         {/* Details / Edit Form */}
@@ -475,6 +514,7 @@ export default function CardDetailPage() {
         >
           {deleting ? 'Removing...' : 'Remove from Collection'}
         </button>
+      </div>
       </div>
     </div>
   )

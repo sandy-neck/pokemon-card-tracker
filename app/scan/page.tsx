@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { ScanResult } from '@/lib/types'
-import { shrinkPhoto, uploadPhoto } from '@/lib/photo'
+import { shrinkPhoto, toBase64, uploadPhoto } from '@/lib/photo'
 import { PokeballIcon } from '@/components/Icons'
 import CameraCapture from '@/components/CameraCapture'
 
@@ -25,6 +25,7 @@ export default function ScanPage() {
   const [capturedUrl, setCapturedUrl] = useState<string | null>(null)
   const [result, setResult] = useState<ScanResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
 
   // Revoke the captured image's object URL whenever it changes or the page unmounts,
   // so we don't leak blob memory across repeated scan/retake cycles.
@@ -53,6 +54,16 @@ export default function ScanPage() {
     } catch (e) {
       setError(e instanceof TypeError ? 'No connection. Check your internet and try again.' : (e as Error).message)
       setState('camera')
+    }
+  }
+
+  async function handleFile(file: File | undefined) {
+    if (!file) return
+    try {
+      const photo = await shrinkPhoto(file, 1400)
+      await handleCapture(photo, await toBase64(photo))
+    } catch {
+      setError('That file could not be opened as a photo. Try a JPEG or PNG.')
     }
   }
 
@@ -119,7 +130,7 @@ export default function ScanPage() {
   }
 
   return (
-    <div className="px-4 pt-6 max-w-lg mx-auto" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
+    <div className="px-4 pt-6 max-w-lg mx-auto md:px-8" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
       <h1 className="text-2xl font-bold text-white mb-4">Scan Card</h1>
 
       {error && (
@@ -131,9 +142,36 @@ export default function ScanPage() {
       {state === 'camera' && (
         <>
           <p className="text-zinc-400 text-sm mb-3">
-            Fill the yellow frame with your card, then tap the white button.
+            Fill the yellow frame with your card and press the white button, or choose a photo.
           </p>
-          <CameraCapture onCapture={handleCapture} />
+          <div
+            onDragOver={(e) => {
+              e.preventDefault()
+              setDragging(true)
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault()
+              setDragging(false)
+              handleFile(e.dataTransfer.files[0])
+            }}
+            className={`rounded-2xl ${dragging ? 'ring-2 ring-amber-400' : ''}`}
+          >
+            <CameraCapture onCapture={handleCapture} />
+            <label className="mt-3 w-full py-3 rounded-xl flex items-center justify-center gap-2 bg-zinc-900 border border-zinc-700 text-white text-sm font-medium cursor-pointer hover:border-zinc-500 focus-within:border-amber-400">
+              Choose a photo
+              <span className="hidden md:inline text-zinc-400 font-normal">or drag one here</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={(e) => {
+                  handleFile(e.target.files?.[0])
+                  e.target.value = ''
+                }}
+              />
+            </label>
+          </div>
         </>
       )}
 
