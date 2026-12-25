@@ -63,10 +63,12 @@ export default function ScanPage() {
 
       if (!imageUrl) {
         const fileName = `${Date.now()}.jpg`
-        const { data: uploadData } = await supabase.storage
+        const { data: uploadData, error: uploadError } = await supabase.storage
           .from('card-images')
           .upload(fileName, capturedBlob, { contentType: 'image/jpeg' })
-        if (uploadData) {
+        if (uploadError) {
+          console.error('Card photo upload failed:', uploadError.message)
+        } else if (uploadData) {
           const { data: { publicUrl } } = supabase.storage.from('card-images').getPublicUrl(uploadData.path)
           imageUrl = publicUrl
         }
