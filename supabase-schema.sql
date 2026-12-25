@@ -59,3 +59,9 @@ CREATE TABLE IF NOT EXISTS portfolio_snapshots (
 -- INSERT INTO storage.buckets (id, name, public)
 -- VALUES ('card-images', 'card-images', true)
 -- ON CONFLICT (id) DO NOTHING;
+
+-- Uploads only: photos are readable through the public bucket URL, and nobody holding
+-- the public key can list, overwrite or delete them. Photos of removed cards stay behind.
+CREATE POLICY "Public upload to card-images bucket"
+ON storage.objects FOR INSERT TO public
+WITH CHECK (bucket_id = 'card-images');

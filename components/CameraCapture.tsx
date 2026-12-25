@@ -1,10 +1,16 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { CameraIcon } from '@/components/Icons'
 
 interface Props {
-  onCapture: (blob: Blob, base64: string) => void
+  /** `photo` is cropped to the on-screen guide; `base64` is the whole frame for the AI. */
+  onCapture: (photo: Blob, base64: string) => void
 }
+
+const GUIDE_WIDTH = 0.68
+const CARD_RATIO = 7 / 5
+const CROP_MARGIN = 1.06
 
 export default function CameraCapture({ onCapture }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -12,10 +18,15 @@ export default function CameraCapture({ onCapture }: Props) {
   const streamRef = useRef<MediaStream | null>(null)
   const [streaming, setStreaming] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const mountedRef = useRef(false)
 
   useEffect(() => {
+    mountedRef.current = true
     startCamera()
-    return () => stopCamera()
+    return () => {
+      mountedRef.current = false
+      stopCamera()
+    }
   }, [])
 
   async function startCamera() {
@@ -23,6 +34,10 @@ export default function CameraCapture({ onCapture }: Props) {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
       })
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop())
+        return
+      }
       streamRef.current = stream
       if (videoRef.current) {
         videoRef.current.srcObject = stream
@@ -47,10 +62,21 @@ export default function CameraCapture({ onCapture }: Props) {
     canvas.height = video.videoHeight
     canvas.getContext('2d')?.drawImage(video, 0, 0)
 
+    const base64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1]
+
+    // The preview is object-fit: cover, so map the guide from screen pixels to frame pixels.
+    const scale = Math.max(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight)
+    const cropW = Math.min(video.videoWidth, (video.clientWidth * GUIDE_WIDTH * CROP_MARGIN) / scale)
+    const cropH = Math.min(video.videoHeight, cropW * CARD_RATIO)
+    canvas.width = cropW
+    canvas.height = cropH
+    canvas.getContext('2d')?.drawImage(
+      video, (video.videoWidth - cropW) / 2, (video.videoHeight - cropH) / 2, cropW, cropH, 0, 0, cropW, cropH
+    )
+
     canvas.toBlob(
       (blob) => {
         if (!blob) return
-        const base64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1]
         stopCamera()
         onCapture(blob, base64)
       },
@@ -62,7 +88,7 @@ export default function CameraCapture({ onCapture }: Props) {
   if (error) {
     return (
       <div className="flex flex-col items-center justify-center h-64 bg-zinc-900 rounded-2xl border border-zinc-800 p-6 text-center">
-        <p className="text-5xl mb-4">📷</p>
+        <CameraIcon className="w-10 h-10 mb-4 text-zinc-500" />
         <p className="text-zinc-400 text-sm mb-4">{error}</p>
         <button
           onClick={() => { setError(null); startCamera() }}
@@ -82,7 +108,7 @@ export default function CameraCapture({ onCapture }: Props) {
         playsInline
         muted
         className="w-full"
-        style={{ maxHeight: '62vh', objectFit: 'cover' }}
+        style={{ height: '62vh', objectFit: 'cover' }}
       />
       <canvas ref={canvasRef} className="hidden" />
 
@@ -90,7 +116,7 @@ export default function CameraCapture({ onCapture }: Props) {
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
         <div
           className="border-2 border-amber-400/70 rounded-xl"
-          style={{ width: '52%', aspectRatio: '2/3' }}
+          style={{ width: `${GUIDE_WIDTH * 100}%`, aspectRatio: '5/7' }}
         />
       </div>
 

@@ -1,10 +1,11 @@
 'use client'
 
-import Image from 'next/image'
+import Link from 'next/link'
 import { Card } from '@/lib/types'
+import CardImage from '@/components/CardImage'
 
 const MEDAL = ['🥇', '🥈', '🥉']
-const PODIUM_HEIGHT = ['h-24', 'h-16', 'h-12']
+const PODIUM_HEIGHT = ['h-14', 'h-9', 'h-6']
 const PODIUM_COLOR = ['bg-amber-400', 'bg-zinc-400', 'bg-amber-700']
 const PODIUM_ORDER = [1, 0, 2] // display order: 2nd, 1st, 3rd
 
@@ -27,23 +28,11 @@ export default function Podium({ cards }: Props) {
           const card = top3[rank]
           if (!card) return <div key={rank} className="flex-1" />
           return (
-            <div key={rank} className="flex-1 flex flex-col items-center gap-2">
+            <Link key={rank} href={`/cards/${card.id}`} className="flex-1 min-w-0 flex flex-col items-center gap-2">
               {/* Card image */}
               <div className="relative">
                 <span className="absolute -top-2 -right-2 text-lg z-10">{MEDAL[rank]}</span>
-                {card.image_url ? (
-                  <Image
-                    src={card.image_url}
-                    alt={card.name}
-                    width={80}
-                    height={112}
-                    className={`rounded-lg object-cover shadow-lg ${rank === 0 ? 'w-20 h-28' : 'w-16 h-24'}`}
-                  />
-                ) : (
-                  <div className={`bg-zinc-800 rounded-lg flex items-center justify-center text-3xl shadow-lg ${rank === 0 ? 'w-20 h-28' : 'w-16 h-24'}`}>
-                    🃏
-                  </div>
-                )}
+                <CardImage card={card} width={80} className={`rounded-lg shadow-lg ${rank === 0 ? 'w-20' : 'w-16'}`} />
               </div>
               {/* Name + value */}
               <div className="text-center w-full px-1">
@@ -54,7 +43,7 @@ export default function Podium({ cards }: Props) {
               <div className={`w-full rounded-t-lg ${PODIUM_HEIGHT[rank]} ${PODIUM_COLOR[rank]} flex items-start justify-center pt-1`}>
                 <span className="text-black font-bold text-sm">{rank + 1}</span>
               </div>
-            </div>
+            </Link>
           )
         })}
       </div>

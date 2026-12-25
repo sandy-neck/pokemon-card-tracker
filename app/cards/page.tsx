@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import Image from 'next/image'
 import { supabase } from '@/lib/supabase'
 import { Card } from '@/lib/types'
+import LoadError from '@/components/LoadError'
+import CardImage from '@/components/CardImage'
 import { conditionBadge, sortCards, SortKey, SORT_OPTIONS } from '@/lib/cardUtils'
 
 export default function CardsPage() {
@@ -12,14 +13,16 @@ export default function CardsPage() {
   const [search, setSearch] = useState('')
   const [sortKey, setSortKey] = useState<SortKey>('newest')
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     supabase
       .from('cards')
       .select('*')
       .order('created_at', { ascending: false })
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (data) setCards(data)
+        setFailed(!!error)
         setLoading(false)
       })
   }, [])
@@ -42,16 +45,22 @@ export default function CardsPage() {
     )
   }
 
+  if (failed) return <LoadError />
+
   return (
     <div className="px-4 pt-6 max-w-lg mx-auto" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
-      <h1 className="text-2xl font-bold text-white mb-4">My Cards</h1>
+      <div className="flex items-baseline justify-between mb-4">
+        <h1 className="text-2xl font-bold text-white">My Cards</h1>
+        <p className="text-zinc-400 text-sm">{filtered.length} card{filtered.length !== 1 ? 's' : ''}</p>
+      </div>
 
       <input
-        type="text"
+        type="search"
+        aria-label="Search cards"
         placeholder="Search by name or set..."
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 text-white placeholder-zinc-500 mb-3 focus:outline-none focus:border-amber-400 transition-colors"
+        className="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-3 text-white placeholder-zinc-400 mb-3 focus:outline-none focus:border-amber-400 transition-colors"
       />
 
       <div className="flex gap-2 overflow-x-auto mb-4 pb-1">
@@ -59,7 +68,7 @@ export default function CardsPage() {
           <button
             key={key}
             onClick={() => setSortKey(key)}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
+            className={`px-3 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
               sortKey === key
                 ? 'bg-amber-400 text-black'
                 : 'bg-zinc-900 text-zinc-400 border border-zinc-800'
@@ -86,33 +95,20 @@ export default function CardsPage() {
           {filtered.map((card) => (
             <Link key={card.id} href={`/cards/${card.id}`}>
               <div className="bg-zinc-900 rounded-xl border border-zinc-800 overflow-hidden hover:border-zinc-600 transition-colors">
-                {card.image_url ? (
-                  <Image
-                    src={card.image_url}
-                    alt={card.name}
-                    width={200}
-                    height={280}
-                    className="w-full object-cover"
-                    style={{ aspectRatio: '2/3' }}
-                  />
-                ) : (
-                  <div className="flex items-center justify-center bg-zinc-800 text-6xl" style={{ aspectRatio: '2/3' }}>
-                    🃏
-                  </div>
-                )}
+                <CardImage card={card} width={240} className="w-full" />
                 <div className="p-3">
                   <div className="flex items-center gap-1.5">
                     <p className="text-white font-medium text-sm truncate">{card.name}</p>
                     {card.language && card.language !== 'English' && (
-                      <span className="text-[10px] text-zinc-500 border border-zinc-700 rounded px-1 flex-shrink-0">
+                      <span className="text-[10px] text-zinc-400 border border-zinc-700 rounded px-1 flex-shrink-0">
                         {card.language.slice(0, 2).toUpperCase()}
                       </span>
                     )}
                   </div>
-                  <p className="text-zinc-500 text-xs truncate mb-2">{card.set_name || 'Unknown Set'}</p>
+                  <p className="text-zinc-400 text-xs truncate mb-2">{card.set_name || 'Unknown Set'}</p>
                   <div className="flex items-center justify-between gap-1">
                     <span className={`text-xs px-2 py-0.5 rounded-full truncate ${conditionBadge(card.condition)}`}>
-                      {card.condition?.split(' ')[0] ?? 'N/A'}
+                      {card.condition?.replace(' Played', '') ?? 'Ungraded'}
                     </span>
                     <span className="text-amber-400 text-sm font-semibold whitespace-nowrap">
                       ${(Number(card.current_value) || 0).toFixed(2)}

@@ -1,61 +1,37 @@
-'use client'
-
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from 'recharts'
 import { Card } from '@/lib/types'
-import { normalizeRarity } from '@/lib/cardUtils'
+import { normalizeRarity, RARITIES } from '@/lib/cardUtils'
 
 const RARITY_COLORS: Record<string, string> = {
-  'Common': '#71717a',
-  'Uncommon': '#22c55e',
-  'Rare': '#3b82f6',
-  'Holo Rare': '#a855f7',
-  'Ultra Rare': '#f59e0b',
-  'Secret Rare': '#ef4444',
-  'Other': '#64748b',
+  'Common': 'bg-zinc-500',
+  'Uncommon': 'bg-green-500',
+  'Rare': 'bg-blue-500',
+  'Holo Rare': 'bg-purple-500',
+  'Ultra Rare': 'bg-amber-400',
+  'Secret Rare': 'bg-red-500',
+  'Other': 'bg-slate-500',
 }
 
-interface Props {
-  cards: Card[]
-}
-
-export default function RarityChart({ cards }: Props) {
-  const counts: Record<string, number> = {}
-  cards.forEach((c) => {
-    const r = normalizeRarity(c.rarity)
-    counts[r] = (counts[r] || 0) + 1
-  })
-
-  const data = Object.entries(counts).map(([name, value]) => ({ name, value }))
-
-  if (data.length === 0) return null
+export default function RarityChart({ cards }: { cards: Card[] }) {
+  const rows = [...RARITIES]
+    .reverse()
+    .map((name) => ({ name, count: cards.filter((c) => normalizeRarity(c.rarity) === name).length }))
+    .filter((r) => r.count > 0)
+  const max = Math.max(...rows.map((r) => r.count))
 
   return (
     <div>
-      <h2 className="text-white font-semibold mb-3">Collection Breakdown</h2>
-      <ResponsiveContainer width="100%" height={220}>
-        <PieChart>
-          <Pie
-            data={data}
-            cx="50%"
-            cy="50%"
-            innerRadius={55}
-            outerRadius={80}
-            paddingAngle={3}
-            dataKey="value"
-          >
-            {data.map((entry) => (
-              <Cell key={entry.name} fill={RARITY_COLORS[entry.name] ?? RARITY_COLORS['Other']} />
-            ))}
-          </Pie>
-          <Tooltip
-            contentStyle={{ backgroundColor: '#18181b', border: '1px solid #3f3f46', borderRadius: '8px', color: '#fff', fontSize: '12px' }}
-            formatter={(value: number, name: string) => [value, name]}
-          />
-          <Legend
-            formatter={(value) => <span style={{ color: '#a1a1aa', fontSize: '11px' }}>{value}</span>}
-          />
-        </PieChart>
-      </ResponsiveContainer>
+      <h2 className="text-white font-semibold mb-3">Rarity</h2>
+      <div className="space-y-2.5">
+        {rows.map(({ name, count }) => (
+          <div key={name} className="flex items-center gap-3 text-sm">
+            <span className="w-24 text-zinc-400">{name}</span>
+            <div className="flex-1 h-2 bg-zinc-800 rounded-full">
+              <div className={`h-full rounded-full ${RARITY_COLORS[name]}`} style={{ width: `${(count / max) * 100}%` }} />
+            </div>
+            <span className="w-6 text-right text-white tabular-nums">{count}</span>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

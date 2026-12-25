@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import Image from 'next/image'
 import { supabase } from '@/lib/supabase'
 import { Card, PriceSnapshot } from '@/lib/types'
 import PriceChart from '@/components/PriceChart'
+import LoadError from '@/components/LoadError'
+import CardImage from '@/components/CardImage'
+import { BackIcon, CameraIcon, RefreshIcon } from '@/components/Icons'
+import { isOwnPhoto, shrinkPhoto, uploadPhoto } from '@/lib/photo'
 import { conditionBadge } from '@/lib/cardUtils'
 
 const CARD_TYPES = ['Pokemon', 'Trainer', 'Energy']
@@ -52,6 +55,8 @@ export default function CardDetailPage() {
   const [deleting, setDeleting] = useState(false)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [addingPhoto, setAddingPhoto] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [form, setForm] = useState<EditForm | null>(null)
   const [statusMsg, setStatusMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
 
@@ -61,6 +66,8 @@ export default function CardDetailPage() {
       supabase.from('price_snapshots').select('*').eq('card_id', id).order('created_at', { ascending: true }),
     ])
     if (cardRes.data) setCard(cardRes.data)
+    // PGRST116 is "no such row"; anything else means the database could not be reached.
+    setFailed(!!cardRes.error && cardRes.error.code !== 'PGRST116')
     if (snapshotsRes.data) setSnapshots(snapshotsRes.data)
     setLoading(false)
   }, [id])
@@ -89,14 +96,15 @@ export default function CardDetailPage() {
 
       if (newValue > 0) {
         const update: Record<string, unknown> = { current_value: newValue, updated_at: new Date().toISOString() }
-        if (data.official_image_url) update.image_url = data.official_image_url
+        if (data.notes) update.ai_valuation_notes = data.notes
+        if (data.official_image_url && !isOwnPhoto(card.image_url)) update.image_url = data.official_image_url
 
         const { error } = await supabase.from('cards').update(update).eq('id', card.id)
         if (error) throw error
         await supabase.from('price_snapshots').insert({ card_id: card.id, estimated_value: newValue, notes: data.notes })
         setStatusMsg({ type: 'success', text: `Re-valued at $${newValue.toFixed(2)}.` })
       } else {
-        setStatusMsg({ type: 'error', text: 'Re-value returned no usable value. Please try again.' })
+        setStatusMsg({ type: 'error', text: data.error || 'The AI could not value this card. Please try again.' })
       }
 
       await loadCard()
@@ -104,6 +112,22 @@ export default function CardDetailPage() {
       setStatusMsg({ type: 'error', text: 'Re-value failed. Please try again.' })
     }
     setRevaluing(false)
+  }
+
+  async function handlePhoto(file: File | undefined) {
+    if (!card || !file) return
+    setAddingPhoto(true)
+    setStatusMsg(null)
+    try {
+      const image_url = await uploadPhoto(await shrinkPhoto(file))
+      const { error } = await supabase.from('cards').update({ image_url, updated_at: new Date().toISOString() }).eq('id', card.id)
+      if (error) throw error
+      setStatusMsg({ type: 'success', text: 'Photo updated.' })
+      await loadCard()
+    } catch {
+      setStatusMsg({ type: 'error', text: 'Could not save that photo. Please try again.' })
+    }
+    setAddingPhoto(false)
   }
 
   function startEdit() {
@@ -124,7 +148,7 @@ export default function CardDetailPage() {
     setStatusMsg(null)
     try {
       const update = {
-        name: form.name,
+        name: form.name.trim(),
         set_name: form.set_name || null,
         card_number: form.card_number || null,
         rarity: form.rarity || null,
@@ -155,11 +179,6 @@ export default function CardDetailPage() {
     setStatusMsg(null)
 
     try {
-      if (card.image_url?.includes('/card-images/')) {
-        const path = card.image_url.split('/card-images/')[1]
-        if (path) await supabase.storage.from('card-images').remove([path])
-      }
-
       const { error } = await supabase.from('cards').delete().eq('id', card.id)
       if (error) throw error
       router.push('/cards')
@@ -176,6 +195,8 @@ export default function CardDetailPage() {
       </div>
     )
   }
+
+  if (failed && !card) return <LoadError />
 
   if (!card) {
     return (
@@ -200,27 +221,28 @@ export default function CardDetailPage() {
 
   return (
     <div className="max-w-lg mx-auto" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
-      <div className="px-4 pt-6 mb-4">
-        <button onClick={() => router.back()} className="text-amber-400 text-sm">
-          ← Back
+      <div className="px-2 pt-4 mb-2">
+        <button onClick={() => router.back()} className="flex items-center gap-1 p-2 text-amber-400 text-sm">
+          <BackIcon /> Back
         </button>
       </div>
 
-      {/* Card Image */}
-      <div className="px-8 mb-6 flex justify-center">
-        {card.image_url ? (
-          <Image
-            src={card.image_url}
-            alt={card.name}
-            width={220}
-            height={308}
-            className="rounded-2xl shadow-2xl shadow-amber-400/10 object-cover"
+      <div className="px-8 mb-6 flex flex-col items-center gap-3">
+        <CardImage card={card} width={220} className="w-[220px] rounded-xl shadow-2xl shadow-amber-400/10" />
+        <label className={`flex items-center gap-2 px-4 py-2 rounded-full border border-zinc-700 text-zinc-300 text-sm cursor-pointer focus-within:border-amber-400 ${addingPhoto ? 'opacity-50' : ''}`}>
+          <CameraIcon className="w-4 h-4" />
+          {addingPhoto ? 'Saving photo...' : card.image_url ? 'Change photo' : 'Add photo'}
+          <input
+            type="file"
+            accept="image/*"
+            disabled={addingPhoto}
+            className="sr-only"
+            onChange={(e) => {
+              handlePhoto(e.target.files?.[0])
+              e.target.value = ''
+            }}
           />
-        ) : (
-          <div className="w-52 h-72 bg-zinc-800 rounded-2xl flex items-center justify-center text-6xl">
-            🃏
-          </div>
-        )}
+        </label>
       </div>
 
       <div className="px-4 space-y-4">
@@ -241,7 +263,7 @@ export default function CardDetailPage() {
           <div>
             <h1 className="text-2xl font-bold text-white">{card.name}</h1>
             {isTranslated && (
-              <p className="text-zinc-500 text-sm">{card.original_name} · {card.language}</p>
+              <p className="text-zinc-400 text-sm">{card.original_name} · {card.language}</p>
             )}
             {card.set_name && (
               <p className="text-zinc-400 text-sm">
@@ -258,9 +280,10 @@ export default function CardDetailPage() {
           <button
             onClick={handleRevalue}
             disabled={revaluing}
-            className="mt-3 w-full py-2 rounded-xl bg-amber-400/10 text-amber-400 text-sm font-medium border border-amber-400/20 hover:bg-amber-400/20 transition-colors disabled:opacity-40"
+            className="mt-3 w-full py-3 rounded-xl flex items-center justify-center gap-2 bg-amber-400/10 text-amber-400 text-sm font-medium border border-amber-400/20 hover:bg-amber-400/20 transition-colors disabled:opacity-40"
           >
-            {revaluing ? '⏳ Re-valuing...' : '🔄 Re-value Card'}
+            <RefreshIcon className={`w-4 h-4 ${revaluing ? 'animate-spin' : ''}`} />
+            {revaluing ? 'Re-valuing...' : 'Re-value Card'}
           </button>
         </div>
 
@@ -269,120 +292,120 @@ export default function CardDetailPage() {
           <div className="flex items-center justify-between">
             <h2 className="text-white font-semibold">Card Details</h2>
             {!editing && (
-              <button onClick={startEdit} className="text-amber-400 text-sm">
-                ✏️ Edit
+              <button onClick={startEdit} className="text-amber-400 text-sm p-2 -m-2">
+                Edit
               </button>
             )}
           </div>
 
           {editing && form ? (
             <div className="space-y-3">
-              <div>
-                <label className="text-zinc-400 text-xs">Name</label>
+              <label className="block text-zinc-400 text-xs">
+                Name
                 <input
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 h-11 text-white mt-1"
                 />
-              </div>
+              </label>
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-zinc-400 text-xs">Set</label>
+                <label className="block text-zinc-400 text-xs">
+                  Set
                   <input
                     value={form.set_name}
                     onChange={(e) => setForm({ ...form, set_name: e.target.value })}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 h-11 text-white mt-1"
                   />
-                </div>
-                <div>
-                  <label className="text-zinc-400 text-xs">Number</label>
+                </label>
+                <label className="block text-zinc-400 text-xs">
+                  Number
                   <input
                     value={form.card_number}
                     onChange={(e) => setForm({ ...form, card_number: e.target.value })}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 h-11 text-white mt-1"
                   />
-                </div>
+                </label>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-zinc-400 text-xs">Rarity</label>
+                <label className="block text-zinc-400 text-xs">
+                  Rarity
                   <input
                     value={form.rarity}
                     onChange={(e) => setForm({ ...form, rarity: e.target.value })}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 h-11 text-white mt-1"
                   />
-                </div>
-                <div>
-                  <label className="text-zinc-400 text-xs">HP</label>
+                </label>
+                <label className="block text-zinc-400 text-xs">
+                  HP
                   <input
                     value={form.hp}
                     onChange={(e) => setForm({ ...form, hp: e.target.value })}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 h-11 text-white mt-1"
                   />
-                </div>
+                </label>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-zinc-400 text-xs">Card Type</label>
+                <label className="block text-zinc-400 text-xs">
+                  Card Type
                   <select
                     value={form.card_type}
                     onChange={(e) => setForm({ ...form, card_type: e.target.value })}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 h-11 text-white mt-1"
                   >
                     <option value="">—</option>
                     {CARD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
-                </div>
-                <div>
-                  <label className="text-zinc-400 text-xs">Pokémon Type</label>
+                </label>
+                <label className="block text-zinc-400 text-xs">
+                  Pokémon Type
                   <select
                     value={form.pokemon_type}
                     onChange={(e) => setForm({ ...form, pokemon_type: e.target.value })}
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 h-11 text-white mt-1"
                   >
                     {POKEMON_TYPES.map((t) => <option key={t || 'none'} value={t}>{t || '—'}</option>)}
                   </select>
-                </div>
+                </label>
               </div>
-              <div>
-                <label className="text-zinc-400 text-xs">Condition</label>
+              <label className="block text-zinc-400 text-xs">
+                Condition
                 <select
                   value={form.condition}
                   onChange={(e) => setForm({ ...form, condition: e.target.value })}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 h-11 text-white mt-1"
                 >
                   <option value="">—</option>
                   {CONDITIONS.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-              </div>
-              <div>
-                <label className="text-zinc-400 text-xs">Condition Notes</label>
+              </label>
+              <label className="block text-zinc-400 text-xs">
+                Condition Notes
                 <textarea
                   value={form.condition_notes}
                   onChange={(e) => setForm({ ...form, condition_notes: e.target.value })}
-                  rows={2}
-                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                  rows={3}
+                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white mt-1"
                 />
-              </div>
+              </label>
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-zinc-400 text-xs">Language</label>
+                <label className="block text-zinc-400 text-xs">
+                  Language
                   <input
                     value={form.language}
                     onChange={(e) => setForm({ ...form, language: e.target.value })}
                     placeholder="English"
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 h-11 text-white mt-1"
                   />
-                </div>
-                <div>
-                  <label className="text-zinc-400 text-xs">Original Name</label>
+                </label>
+                <label className="block text-zinc-400 text-xs">
+                  Original Name
                   <input
                     value={form.original_name}
                     onChange={(e) => setForm({ ...form, original_name: e.target.value })}
                     placeholder="(if not English)"
-                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-white text-sm mt-1"
+                    className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 h-11 text-white mt-1"
                   />
-                </div>
+                </label>
               </div>
 
               <div className="flex gap-3 pt-1">
@@ -395,7 +418,7 @@ export default function CardDetailPage() {
                 </button>
                 <button
                   onClick={handleSaveEdit}
-                  disabled={saving}
+                  disabled={saving || !form.name.trim()}
                   className="flex-[2] py-2 rounded-xl bg-amber-400 text-black text-sm font-bold disabled:opacity-40"
                 >
                   {saving ? 'Saving...' : 'Save'}
@@ -406,9 +429,9 @@ export default function CardDetailPage() {
             <>
               {details.map(({ label, value }) =>
                 value ? (
-                  <div key={label} className="flex justify-between text-sm">
-                    <span className="text-zinc-400">{label}</span>
-                    <span className="text-white">{value}</span>
+                  <div key={label} className="flex justify-between gap-6 text-sm">
+                    <span className="text-zinc-400 whitespace-nowrap">{label}</span>
+                    <span className="text-white text-right">{value}</span>
                   </div>
                 ) : null
               )}
@@ -433,10 +456,10 @@ export default function CardDetailPage() {
           </div>
         )}
 
-        {/* AI Analysis */}
+        {/* About this card */}
         {(card.ai_description || card.ai_valuation_notes) && (
           <div className="bg-zinc-900 rounded-2xl p-4 border border-zinc-800 space-y-3">
-            <h2 className="text-white font-semibold">AI Analysis</h2>
+            <h2 className="text-white font-semibold">About this card</h2>
             {card.ai_description && <p className="text-zinc-400 text-sm">{card.ai_description}</p>}
             {card.ai_valuation_notes && (
               <p className="text-zinc-400 text-sm border-t border-zinc-800 pt-3">{card.ai_valuation_notes}</p>

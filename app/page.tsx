@@ -2,14 +2,16 @@
 
 import { useEffect, useState, useCallback } from 'react'
 import Link from 'next/link'
-import Image from 'next/image'
 import { supabase } from '@/lib/supabase'
-import { Card, PortfolioSnapshot, PriceSnapshot } from '@/lib/types'
+import { Card, PriceSnapshot } from '@/lib/types'
 import PortfolioChart from '@/components/PortfolioChart'
 import Podium from '@/components/Podium'
 import RarityChart from '@/components/RarityChart'
 import Milestones from '@/components/Milestones'
-import { conditionScore, rarityRank } from '@/lib/cardUtils'
+import CardImage from '@/components/CardImage'
+import LoadError from '@/components/LoadError'
+import { CameraIcon, RefreshIcon } from '@/components/Icons'
+import { conditionScore, normalizeRarity, rarityRank, valueHistory } from '@/lib/cardUtils'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -26,20 +28,21 @@ function weeksStar(cards: Card[]): Card | null {
 
 export default function DashboardPage() {
   const [cards, setCards] = useState<Card[]>([])
-  const [snapshots, setSnapshots] = useState<PortfolioSnapshot[]>([])
   const [priceSnaps, setPriceSnaps] = useState<PriceSnapshot[]>([])
   const [loading, setLoading] = useState(true)
-  const [revaluing, setRevaluing] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [progress, setProgress] = useState<number | null>(null)
+  const [statusMsg, setStatusMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
+  const revaluing = progress !== null
 
   const loadData = useCallback(async () => {
-    const [cardsRes, snapshotsRes, priceRes] = await Promise.all([
+    const [cardsRes, priceRes] = await Promise.all([
       supabase.from('cards').select('*').order('created_at', { ascending: false }),
-      supabase.from('portfolio_snapshots').select('*').order('created_at', { ascending: true }).limit(30),
-      supabase.from('price_snapshots').select('*').order('created_at', { ascending: true }),
+      supabase.from('price_snapshots').select('*').order('created_at', { ascending: false }).limit(1000),
     ])
     if (cardsRes.data) setCards(cardsRes.data)
-    if (snapshotsRes.data) setSnapshots(snapshotsRes.data)
-    if (priceRes.data) setPriceSnaps(priceRes.data)
+    if (priceRes.data) setPriceSnaps(priceRes.data.reverse())
+    setFailed(!!cardsRes.error)
     setLoading(false)
   }, [])
 
@@ -49,6 +52,7 @@ export default function DashboardPage() {
   const avgValue = cards.length > 0 ? totalValue / cards.length : 0
   const rarestCard = [...cards].sort((a, b) => rarityRank(b.rarity) - rarityRank(a.rarity))[0]
   const star = weeksStar(cards)
+  const history = valueHistory(priceSnaps)
 
   // Biggest movers — compare last two price snapshots per card
   const snapsByCard: Record<string, PriceSnapshot[]> = {}
@@ -78,32 +82,49 @@ export default function DashboardPage() {
   const healthLabel = avgHealth >= 80 ? 'Excellent' : avgHealth >= 55 ? 'Good' : 'Needs Care'
 
   async function handleRevalueAll() {
-    if (cards.length === 0) return
-    setRevaluing(true)
+    if (!confirm(`Re-value all ${cards.length} cards? This uses AI credit and takes a few minutes. Keep the app open.`)) return
+    setStatusMsg(null)
     let total = 0
-    for (const card of cards) {
+    let updated = 0
+    let stopReason: string | null = null
+
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i]
+      setProgress(i + 1)
+      let value = Number(card.current_value) || 0
       try {
-        const res = await fetch('/api/revalue', {
+        const res: Response | null = stopReason ? null : await fetch('/api/revalue', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ cardName: card.name, setName: card.set_name, cardNumber: card.card_number, rarity: card.rarity, condition: card.condition, language: card.language }),
         })
-        const data = await res.json()
-        const newValue = Number(data.estimated_value_usd)
+        const data: { estimated_value_usd?: number; notes?: string; error?: string } | null = res ? await res.json() : null
+        if (res?.status === 402) stopReason = data?.error ?? 'The AI credit has run out.'
+        const newValue = Number(data?.estimated_value_usd)
         if (newValue > 0) {
-          total += newValue
-          await supabase.from('cards').update({ current_value: newValue, updated_at: new Date().toISOString() }).eq('id', card.id)
-          await supabase.from('price_snapshots').insert({ card_id: card.id, estimated_value: newValue, notes: data.notes })
-        } else {
-          total += Number(card.current_value) || 0
+          const { error } = await supabase.from('cards').update({ current_value: newValue, ai_valuation_notes: data?.notes ?? card.ai_valuation_notes, updated_at: new Date().toISOString() }).eq('id', card.id)
+          if (error) throw error
+          await supabase.from('price_snapshots').insert({ card_id: card.id, estimated_value: newValue, notes: data?.notes })
+          value = newValue
+          updated++
         }
       } catch {
-        total += Number(card.current_value) || 0
+        // Keep this card's previous value and carry on with the rest.
       }
+      total += value
     }
-    await supabase.from('portfolio_snapshots').insert({ total_value: total, card_count: cards.length })
-    await loadData()
-    setRevaluing(false)
+
+    if (updated > 0) {
+      await supabase.from('portfolio_snapshots').insert({ total_value: total, card_count: cards.length })
+      await loadData()
+    }
+    const missed = cards.length - updated
+    setStatusMsg(
+      missed === 0
+        ? { type: 'success', text: `All ${updated} cards re-valued.` }
+        : { type: 'error', text: `${updated} of ${cards.length} cards re-valued. ${stopReason ?? 'The rest kept their old values.'}` }
+    )
+    setProgress(null)
   }
 
   if (loading) {
@@ -114,11 +135,13 @@ export default function DashboardPage() {
     )
   }
 
+  if (failed) return <LoadError />
+
   // ── empty state ──────────────────────────────────────────────────────────
   if (cards.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen px-6 text-center">
-        <p className="text-6xl mb-4">📷</p>
+        <CameraIcon className="w-14 h-14 mb-4 text-amber-400" />
         <p className="text-white font-bold text-2xl mb-2">Welcome to PokéTracker!</p>
         <p className="text-zinc-400 text-sm mb-8">Scan your first card to start building your collection</p>
         <Link href="/scan" className="bg-amber-400 text-black font-bold px-8 py-4 rounded-2xl text-lg">
@@ -132,68 +155,58 @@ export default function DashboardPage() {
   return (
     <div className="px-4 pt-6 max-w-lg mx-auto space-y-4" style={{ paddingBottom: 'calc(6rem + env(safe-area-inset-bottom))' }}>
 
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-white">PokéTracker</h1>
-          <p className="text-zinc-400 text-sm">{cards.length} card{cards.length !== 1 ? 's' : ''} in collection</p>
-        </div>
-        <span className="text-3xl">⚡</span>
+      <div>
+        <h1 className="text-2xl font-bold text-white">PokéTracker</h1>
+        <p className="text-zinc-400 text-sm">{cards.length} card{cards.length !== 1 ? 's' : ''} in collection</p>
       </div>
+
+      {statusMsg && (
+        <div className={`rounded-xl p-3 text-sm border ${
+          statusMsg.type === 'error' ? 'bg-red-900/30 border-red-800 text-red-400' : 'bg-green-900/30 border-green-800 text-green-400'
+        }`}>
+          {statusMsg.text}
+        </div>
+      )}
 
       {/* Total Value */}
       <div className="bg-zinc-900 rounded-2xl p-5 border border-zinc-800">
-        <p className="text-zinc-400 text-sm mb-1">Total Portfolio Value</p>
-        <p className="text-4xl font-bold text-amber-400">${totalValue.toFixed(2)}</p>
+        <p className="text-zinc-400 text-sm mb-1">Collection value</p>
+        <p className="text-4xl font-bold text-amber-400 tabular-nums">${totalValue.toFixed(2)}</p>
+        {history.length > 1 && <div className="mt-4"><PortfolioChart data={history} /></div>}
         <button
           onClick={handleRevalueAll}
           disabled={revaluing}
-          className="mt-3 w-full py-2 rounded-xl bg-amber-400/10 text-amber-400 text-sm font-medium border border-amber-400/20 hover:bg-amber-400/20 transition-colors disabled:opacity-40"
+          className="mt-4 w-full py-3 rounded-xl flex items-center justify-center gap-2 bg-amber-400/10 text-amber-400 text-sm font-medium border border-amber-400/20 hover:bg-amber-400/20 transition-colors disabled:opacity-60"
         >
-          {revaluing ? '⏳ Re-valuing all cards...' : '🔄 Re-value All Cards'}
+          <RefreshIcon className={`w-4 h-4 ${revaluing ? 'animate-spin' : ''}`} />
+          {revaluing ? `Re-valuing ${progress} of ${cards.length}...` : 'Re-value All Cards'}
         </button>
-      </div>
-
-      {/* Stats Row */}
-      <div className="grid grid-cols-3 gap-2">
-        {[
-          { label: 'Cards', value: cards.length.toString(), icon: '🃏' },
-          { label: 'Avg Value', value: `$${avgValue.toFixed(2)}`, icon: '📊' },
-          { label: 'Rarest', value: rarestCard?.rarity?.split(' ')[0] ?? '—', icon: '✨' },
-        ].map(({ label, value, icon }) => (
-          <div key={label} className="bg-zinc-900 rounded-xl p-3 border border-zinc-800 text-center">
-            <p className="text-xl mb-1">{icon}</p>
-            <p className="text-white font-bold text-sm">{value}</p>
-            <p className="text-zinc-500 text-xs">{label}</p>
-          </div>
-        ))}
+        <div className="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-zinc-800">
+          {[
+            ['Average card', `$${avgValue.toFixed(2)}`],
+            ['Rarest', normalizeRarity(rarestCard?.rarity ?? null)],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <p className="text-zinc-400 text-xs">{label}</p>
+              <p className="text-white font-semibold">{value}</p>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* This Week's Star */}
       {star && (
-        <div className="bg-gradient-to-br from-amber-400/20 to-zinc-900 rounded-2xl p-4 border border-amber-400/30">
-          <p className="text-amber-400 text-xs font-semibold uppercase tracking-wider mb-3">⭐ This Week&apos;s Star</p>
+        <Link href={`/cards/${star.id}`} className="block bg-gradient-to-br from-amber-400/20 to-zinc-900 rounded-2xl p-4 border border-amber-400/30">
+          <p className="text-amber-400 text-sm font-semibold mb-3">This week&apos;s star</p>
           <div className="flex items-center gap-4">
-            {star.image_url ? (
-              <Image src={star.image_url} alt={star.name} width={56} height={78} className="rounded-lg object-cover shadow-lg shadow-amber-400/20 flex-shrink-0" />
-            ) : (
-              <div className="w-14 h-20 bg-zinc-800 rounded-lg flex items-center justify-center text-3xl flex-shrink-0">🃏</div>
-            )}
+            <CardImage card={star} width={72} className="w-[72px] rounded-lg" />
             <div className="min-w-0">
               <p className="text-white font-bold text-lg truncate">{star.name}</p>
               <p className="text-zinc-400 text-sm truncate">{star.set_name || 'Unknown Set'}</p>
               <p className="text-amber-400 font-bold text-xl mt-1">${(Number(star.current_value) || 0).toFixed(2)}</p>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Portfolio Chart */}
-      {snapshots.length > 1 && (
-        <div className="bg-zinc-900 rounded-2xl p-4 border border-zinc-800">
-          <p className="text-zinc-400 text-sm mb-3">Portfolio Over Time</p>
-          <PortfolioChart data={snapshots} />
-        </div>
+        </Link>
       )}
 
       {/* Top 3 Podium */}
@@ -209,16 +222,12 @@ export default function DashboardPage() {
           <h2 className="text-white font-semibold mb-3">Biggest Movers</h2>
           <div className="space-y-3">
             {movers.map(({ card, change, pct }) => (
-              <Link key={card.id} href={`/cards/${card.id}`}>
+              <Link key={card.id} href={`/cards/${card.id}`} className="block">
                 <div className="flex items-center gap-3 hover:opacity-80 transition-opacity">
-                  {card.image_url ? (
-                    <Image src={card.image_url} alt={card.name} width={36} height={48} className="rounded object-cover w-9 h-12 flex-shrink-0" />
-                  ) : (
-                    <div className="w-9 h-12 bg-zinc-800 rounded flex items-center justify-center text-lg flex-shrink-0">🃏</div>
-                  )}
+                  <CardImage card={card} width={36} className="w-9 rounded" />
                   <div className="flex-1 min-w-0">
                     <p className="text-white text-sm font-medium truncate">{card.name}</p>
-                    <p className="text-zinc-500 text-xs">{card.set_name}</p>
+                    <p className="text-zinc-400 text-xs">{card.set_name}</p>
                   </div>
                   <div className="text-right flex-shrink-0">
                     <p className={`text-sm font-bold ${change >= 0 ? 'text-green-400' : 'text-red-400'}`}>
@@ -256,7 +265,7 @@ export default function DashboardPage() {
             style={{ width: `${avgHealth}%` }}
           />
         </div>
-        <p className="text-zinc-500 text-xs mt-2">
+        <p className="text-zinc-400 text-xs mt-2">
           Based on condition grades across all {cards.length} cards
         </p>
       </div>
@@ -270,20 +279,16 @@ export default function DashboardPage() {
       <div>
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-white font-semibold">Recent Cards</h2>
-          <Link href="/cards" className="text-amber-400 text-sm">See all →</Link>
+          <Link href="/cards" className="text-amber-400 text-sm py-1">See all</Link>
         </div>
         <div className="space-y-3">
           {cards.slice(0, 3).map((card) => (
-            <Link key={card.id} href={`/cards/${card.id}`}>
+            <Link key={card.id} href={`/cards/${card.id}`} className="block">
               <div className="bg-zinc-900 rounded-xl p-3 border border-zinc-800 flex items-center gap-3 hover:border-zinc-600 transition-colors">
-                {card.image_url ? (
-                  <Image src={card.image_url} alt={card.name} width={48} height={64} className="rounded-lg object-cover w-12 h-16 flex-shrink-0" />
-                ) : (
-                  <div className="w-12 h-16 bg-zinc-800 rounded-lg flex items-center justify-center text-2xl flex-shrink-0">🃏</div>
-                )}
+                <CardImage card={card} width={48} className="w-12 rounded-lg" />
                 <div className="flex-1 min-w-0">
                   <p className="text-white font-medium truncate">{card.name}</p>
-                  <p className="text-zinc-500 text-xs truncate">{card.set_name || 'Unknown Set'}</p>
+                  <p className="text-zinc-400 text-xs truncate">{card.set_name || 'Unknown Set'}</p>
                   <p className="text-zinc-400 text-xs mt-0.5">{card.condition || 'Ungraded'}</p>
                 </div>
                 <p className="text-amber-400 font-semibold text-sm whitespace-nowrap">
