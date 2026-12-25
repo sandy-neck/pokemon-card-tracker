@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { ScanResult } from '@/lib/types'
+import { shrinkPhoto, uploadPhoto } from '@/lib/photo'
+import { PokeballIcon } from '@/components/Icons'
 import CameraCapture from '@/components/CameraCapture'
 
 type State = 'camera' | 'analyzing' | 'review' | 'saving'
@@ -44,11 +46,12 @@ export default function ScanPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ imageBase64: base64, mimeType: 'image/jpeg' }),
       })
-      if (!res.ok) throw new Error('Scan failed')
-      setResult(await res.json())
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data) throw new Error(data?.error || 'Scanning failed. Please try again.')
+      setResult(data)
       setState('review')
-    } catch {
-      setError('Could not identify the card. Try again with better lighting and a flat surface.')
+    } catch (e) {
+      setError(e instanceof TypeError ? 'No connection. Check your internet and try again.' : (e as Error).message)
       setState('camera')
     }
   }
@@ -58,19 +61,15 @@ export default function ScanPage() {
     setState('saving')
 
     try {
-      // Use official TCG image if available, otherwise fall back to Supabase Storage
+      // Use official TCG image if available, otherwise the photo just taken
       let imageUrl: string | null = result.official_image_url || null
 
       if (!imageUrl) {
-        const fileName = `${Date.now()}.jpg`
-        const { data: uploadData, error: uploadError } = await supabase.storage
-          .from('card-images')
-          .upload(fileName, capturedBlob, { contentType: 'image/jpeg' })
-        if (uploadError) {
-          console.error('Card photo upload failed:', uploadError.message)
-        } else if (uploadData) {
-          const { data: { publicUrl } } = supabase.storage.from('card-images').getPublicUrl(uploadData.path)
-          imageUrl = publicUrl
+        try {
+          imageUrl = await uploadPhoto(await shrinkPhoto(capturedBlob))
+        } catch (e) {
+          // Still save the card: a photo can be added from its page.
+          console.error('Card photo upload failed:', e)
         }
       }
 
@@ -104,7 +103,7 @@ export default function ScanPage() {
         notes: result.ai_valuation_notes,
       })
 
-      router.push(`/cards/${card.id}`)
+      router.replace(`/cards/${card.id}`)
     } catch {
       setError('Failed to save card. Please try again.')
       setState('review')
@@ -132,7 +131,7 @@ export default function ScanPage() {
       {state === 'camera' && (
         <>
           <p className="text-zinc-400 text-sm mb-3">
-            Center your card in the yellow frame, then tap the white button.
+            Fill the yellow frame with your card, then tap the white button.
           </p>
           <CameraCapture onCapture={handleCapture} />
         </>
@@ -144,9 +143,9 @@ export default function ScanPage() {
             // eslint-disable-next-line @next/next/no-img-element
             <img src={capturedUrl} alt="Captured" className="w-36 rounded-xl mb-6 opacity-50 object-cover" />
           )}
-          <p className="text-4xl mb-4 animate-bounce">🔍</p>
+          <PokeballIcon className="w-10 h-10 mb-4 text-amber-400 animate-spin" />
           <p className="text-white font-medium text-lg">Identifying card...</p>
-          <p className="text-zinc-400 text-sm mt-2">Claude is analyzing your card</p>
+          <p className="text-zinc-400 text-sm mt-2">This takes a few seconds</p>
         </div>
       )}
 
@@ -166,7 +165,7 @@ export default function ScanPage() {
               <div className="min-w-0">
                 <h2 className="text-white font-bold text-xl">{result.name}</h2>
                 {result.language && result.language !== 'English' && result.original_name && (
-                  <p className="text-zinc-500 text-xs truncate">
+                  <p className="text-zinc-400 text-xs truncate">
                     {result.original_name} · translated from {result.language}
                   </p>
                 )}
@@ -188,7 +187,7 @@ export default function ScanPage() {
               ].map(([label, value]) =>
                 value ? (
                   <div key={label}>
-                    <span className="text-zinc-500">{label}: </span>
+                    <span className="text-zinc-400">{label}: </span>
                     <span className="text-white">{value}</span>
                   </div>
                 ) : null
@@ -196,7 +195,7 @@ export default function ScanPage() {
             </div>
 
             <div>
-              <span className="text-zinc-500 text-sm">Condition: </span>
+              <span className="text-zinc-400 text-sm">Condition: </span>
               <span className={`text-sm font-medium ${conditionColor(result.condition)}`}>
                 {result.condition}
               </span>
@@ -231,7 +230,7 @@ export default function ScanPage() {
 
       {state === 'saving' && (
         <div className="flex flex-col items-center justify-center py-24 text-center">
-          <p className="text-4xl mb-4">💾</p>
+          <PokeballIcon className="w-10 h-10 mb-4 text-amber-400 animate-spin" />
           <p className="text-white font-medium text-lg">Saving to collection...</p>
         </div>
       )}

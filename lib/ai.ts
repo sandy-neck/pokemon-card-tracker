@@ -20,3 +20,15 @@ export function toUsd(value: unknown): number {
   }
   return 0
 }
+
+export function describeAiError(error: unknown): { message: string; status: number } {
+  const text = error instanceof Error ? error.message : String(error)
+  if (/credit balance/i.test(text)) {
+    return { message: 'The AI credit has run out. Top it up in the Anthropic Console, then try again.', status: 402 }
+  }
+  const status = (error as { status?: number } | null)?.status
+  if (status === 429 || (status !== undefined && status >= 500)) {
+    return { message: 'The AI service is busy. Please try again in a minute.', status: 503 }
+  }
+  return { message: 'The AI could not value this card. Please try again.', status: 500 }
+}

@@ -1,4 +1,4 @@
-import { Card } from '@/lib/types'
+import { Card, PriceSnapshot } from '@/lib/types'
 
 export function conditionBadge(condition: string | null): string {
   if (!condition) return 'bg-zinc-700 text-zinc-400'
@@ -20,28 +20,36 @@ export function conditionScore(condition: string | null): number {
   return 50
 }
 
-export function rarityRank(rarity: string | null): number {
-  if (!rarity) return 0
-  const r = rarity.toLowerCase()
-  if (r.includes('secret')) return 6
-  if (r.includes('ultra')) return 5
-  if (r.includes('holo')) return 4
-  if (r.includes('rare')) return 3
-  if (r.includes('uncommon')) return 2
-  if (r.includes('common')) return 1
-  return 0
-}
+export const RARITIES = ['Other', 'Common', 'Uncommon', 'Rare', 'Holo Rare', 'Ultra Rare', 'Secret Rare']
 
 export function normalizeRarity(rarity: string | null): string {
   if (!rarity) return 'Other'
   const r = rarity.toLowerCase()
-  if (r.includes('secret')) return 'Secret Rare'
-  if (r.includes('ultra')) return 'Ultra Rare'
+  if (/secret|hyper|rainbow|special illustration|special art/.test(r)) return 'Secret Rare'
+  if (/ultra|double|illustration|art rare|vmax|vstar/.test(r)) return 'Ultra Rare'
   if (r.includes('holo')) return 'Holo Rare'
   if (r.includes('rare')) return 'Rare'
   if (r.includes('uncommon')) return 'Uncommon'
   if (r.includes('common')) return 'Common'
   return 'Other'
+}
+
+export function rarityRank(rarity: string | null): number {
+  return RARITIES.indexOf(normalizeRarity(rarity))
+}
+
+/** Collection value at the end of each day, carrying each card's last known price forward. */
+export function valueHistory(snapshots: PriceSnapshot[]): { date: string; value: number }[] {
+  const sorted = [...snapshots].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  const latest = new Map<string, number>()
+  const byDay = new Map<string, number>()
+  for (const s of sorted) {
+    latest.set(s.card_id, Number(s.estimated_value) || 0)
+    let total = 0
+    latest.forEach((v) => { total += v })
+    byDay.set(new Date(s.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }), total)
+  }
+  return Array.from(byDay, ([date, value]) => ({ date, value }))
 }
 
 export type SortKey = 'value_desc' | 'value_asc' | 'name' | 'rarity' | 'newest'

@@ -1,7 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { NextResponse } from 'next/server'
 import { fetchOfficialImage } from '@/lib/pokemon-tcg'
-import { parseJsonResponse, toUsd } from '@/lib/ai'
+import { describeAiError, parseJsonResponse, toUsd } from '@/lib/ai'
+
+export const maxDuration = 60
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
 
@@ -40,7 +42,7 @@ Return ONLY a JSON object:
           },
         ],
       }),
-      fetchOfficialImage(cardName, setName, cardNumber),
+      fetchOfficialImage(cardName, setName, cardNumber, language),
     ])
 
     const content = aiResponse.content[0]
@@ -53,6 +55,7 @@ Return ONLY a JSON object:
     return NextResponse.json({ ...result, official_image_url })
   } catch (error) {
     console.error('Revalue error:', error)
-    return NextResponse.json({ error: 'Failed to re-value card' }, { status: 500 })
+    const { message, status } = describeAiError(error)
+    return NextResponse.json({ error: message }, { status })
   }
 }

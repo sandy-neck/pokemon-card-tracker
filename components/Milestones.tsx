@@ -13,7 +13,7 @@ function getMilestones(cards: Card[], totalValue: number): Milestone[] {
   const hasRarity = (r: string) => cards.some((c) => c.rarity?.toLowerCase().includes(r))
 
   return [
-    { id: 'first_card', icon: '🃏', label: 'First Card', earned: cards.length >= 1 },
+    { id: 'first_card', icon: '🎴', label: 'First Card', earned: cards.length >= 1 },
     { id: 'ten_cards', icon: '🔟', label: '10 Cards', earned: cards.length >= 10 },
     { id: 'twenty_five', icon: '🎯', label: '25 Cards', earned: cards.length >= 25 },
     { id: 'fifty', icon: '💰', label: '$50 Portfolio', earned: totalValue >= 50 },
@@ -47,7 +47,7 @@ export default function Milestones({ cards, totalValue }: Props) {
             className={`rounded-xl p-3 flex flex-col items-center gap-1 border transition-all ${
               m.earned
                 ? 'bg-amber-400/10 border-amber-400/30'
-                : 'bg-zinc-900 border-zinc-800 opacity-40'
+                : 'bg-zinc-900 border-zinc-800 opacity-50'
             }`}
           >
             <span className={`text-2xl ${!m.earned && 'grayscale'}`}>{m.icon}</span>

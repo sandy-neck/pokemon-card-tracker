@@ -2,6 +2,14 @@
 @tailwind components;
 @tailwind utilities;
 
+/* iOS zooms the page when a focused field's text is under 16px. */
+input,
+select,
+textarea {
+  font-size: 16px !important;
+  line-height: 1.5 !important;
+}
+
 body {
   background-color: #09090b;
   color: #fafafa;
