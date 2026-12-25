@@ -11,6 +11,7 @@ import { BackIcon, CameraIcon, RefreshIcon } from '@/components/Icons'
 import { isOwnPhoto, shrinkPhoto, uploadPhoto } from '@/lib/photo'
 import { researchLinks } from '@/lib/research'
 import { loadReview } from '@/lib/reviewState'
+import { handPricedCards, parsePrice, SET_BY_HAND } from '@/lib/value'
 import { conditionBadge } from '@/lib/cardUtils'
 
 const CARD_TYPES = ['Pokemon', 'Trainer', 'Energy']
@@ -59,6 +60,8 @@ export default function CardDetailPage() {
   const [saving, setSaving] = useState(false)
   const [addingPhoto, setAddingPhoto] = useState(false)
   const [step, setStep] = useState<{ prev?: string; next?: string; position: string } | null>(null)
+  const [priceText, setPriceText] = useState<string | null>(null)
+  const [savingPrice, setSavingPrice] = useState(false)
   const [failed, setFailed] = useState(false)
   const [form, setForm] = useState<EditForm | null>(null)
   const [statusMsg, setStatusMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
@@ -85,13 +88,13 @@ export default function CardDetailPage() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (editing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (editing || priceText !== null || e.metaKey || e.ctrlKey || e.altKey) return
       const target = e.key === 'ArrowLeft' ? step?.prev : e.key === 'ArrowRight' ? step?.next : undefined
       if (target) router.replace(`/cards/${target}`)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [step, editing, router])
+  }, [step, editing, priceText, router])
 
   async function handleRevalue() {
     if (!card) return
@@ -147,6 +150,26 @@ export default function CardDetailPage() {
       setStatusMsg({ type: 'error', text: 'Could not save that photo. Please try again.' })
     }
     setAddingPhoto(false)
+  }
+
+  async function handleSetValue(e: React.FormEvent) {
+    e.preventDefault()
+    const value = parsePrice(priceText ?? '')
+    if (!card || value === null) return
+    setSavingPrice(true)
+    setStatusMsg(null)
+    try {
+      const { error } = await supabase.from('cards').update({ current_value: value, updated_at: new Date().toISOString() }).eq('id', card.id)
+      if (error) throw error
+      const { error: historyError } = await supabase.from('price_snapshots').insert({ card_id: card.id, estimated_value: value, notes: SET_BY_HAND })
+      if (historyError) throw historyError
+      setStatusMsg({ type: 'success', text: `Value set to $${value.toFixed(2)}.` })
+      setPriceText(null)
+      await loadCard()
+    } catch {
+      setStatusMsg({ type: 'error', text: 'Could not save that value. Please try again.' })
+    }
+    setSavingPrice(false)
   }
 
   function startEdit() {
@@ -225,6 +248,7 @@ export default function CardDetailPage() {
     )
   }
 
+  const handPriced = handPricedCards(snapshots).has(card.id)
   const isTranslated = card.language && card.language !== 'English' && card.original_name
 
   const details = [
@@ -302,24 +326,61 @@ export default function CardDetailPage() {
 
         {/* Value Card */}
         <div className="bg-zinc-900 rounded-2xl p-4 border border-zinc-800">
-          <p className="text-zinc-400 text-sm mb-1">Estimated Value</p>
+          <p className="text-zinc-400 text-sm mb-1">{handPriced ? 'Value' : 'Estimated Value'}</p>
           <p className="text-3xl font-bold text-amber-400">${(Number(card.current_value) || 0).toFixed(2)}</p>
-          <button
-            onClick={handleRevalue}
-            disabled={revaluing}
-            className="mt-3 w-full py-3 rounded-xl flex items-center justify-center gap-2 bg-amber-400/10 text-amber-400 text-sm font-medium border border-amber-400/20 hover:bg-amber-400/20 transition-colors disabled:opacity-40"
-          >
-            <RefreshIcon className={`w-4 h-4 ${revaluing ? 'animate-spin' : ''}`} />
-            {revaluing ? 'Re-valuing...' : 'Re-value Card'}
-          </button>
+          {handPriced && <p className="text-zinc-400 text-xs mt-1">Set by hand. Re-value All leaves this price alone.</p>}
+          {priceText === null ? (
+            <div className="grid grid-cols-2 gap-3 mt-3">
+              <button
+                onClick={handleRevalue}
+                disabled={revaluing}
+                className="py-3 rounded-xl flex items-center justify-center gap-2 bg-amber-400/10 text-amber-400 text-sm font-medium border border-amber-400/20 hover:bg-amber-400/20 transition-colors disabled:opacity-40"
+              >
+                <RefreshIcon className={`w-4 h-4 ${revaluing ? 'animate-spin' : ''}`} />
+                {revaluing ? 'Re-valuing...' : 'Re-value Card'}
+              </button>
+              <button
+                onClick={() => {
+                  setStatusMsg(null)
+                  setPriceText('')
+                }}
+                disabled={revaluing}
+                className="py-3 rounded-xl border border-zinc-700 text-white text-sm font-medium hover:border-zinc-500 transition-colors disabled:opacity-40"
+              >
+                Set value
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleSetValue} className="mt-3">
+              <label className="block text-zinc-400 text-xs">
+                New value in US dollars
+                <input
+                  autoFocus
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={priceText}
+                  onChange={(e) => setPriceText(e.target.value)}
+                  className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 h-11 text-white mt-1"
+                />
+              </label>
+              <div className="flex gap-3 mt-3">
+                <button type="button" onClick={() => setPriceText(null)} disabled={savingPrice} className="flex-1 py-3 rounded-xl border border-zinc-700 text-zinc-300 text-sm font-medium disabled:opacity-40">
+                  Cancel
+                </button>
+                <button type="submit" disabled={savingPrice || parsePrice(priceText) === null} className="flex-[2] py-3 rounded-xl bg-amber-400 text-black text-sm font-bold disabled:opacity-40">
+                  {savingPrice ? 'Saving...' : 'Save value'}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
 
         <div className="bg-zinc-900 rounded-2xl p-4 border border-zinc-800">
           <h2 className="text-white font-semibold mb-3">Check real prices</h2>
           <div className="grid grid-cols-3 gap-2">
             {researchLinks(card).map(({ label, note, url }) => (
-              <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="rounded-xl border border-zinc-700 px-2 py-3 text-center hover:border-amber-400 transition-colors">
-                <span className="block text-white text-sm font-medium">{label}</span>
+              <a key={label} href={url} target="_blank" rel="noopener noreferrer" className="rounded-xl border border-zinc-700 px-1 py-3 text-center hover:border-amber-400 transition-colors">
+                <span className="block text-white text-xs sm:text-sm font-medium">{label}</span>
                 <span className="block text-zinc-400 text-xs mt-0.5">{note}</span>
               </a>
             ))}

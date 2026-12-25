@@ -12,6 +12,7 @@ import CardImage from '@/components/CardImage'
 import LoadError from '@/components/LoadError'
 import { CameraIcon, RefreshIcon } from '@/components/Icons'
 import { useRefreshOnFocus } from '@/lib/useRefreshOnFocus'
+import { handPricedCards } from '@/lib/value'
 import { conditionScore, normalizeRarity, rarityRank, valueHistory } from '@/lib/cardUtils'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -32,7 +33,7 @@ export default function DashboardPage() {
   const [priceSnaps, setPriceSnaps] = useState<PriceSnapshot[]>([])
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
-  const [progress, setProgress] = useState<number | null>(null)
+  const [progress, setProgress] = useState<string | null>(null)
   const [statusMsg, setStatusMsg] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
   const revaluing = progress !== null
 
@@ -84,15 +85,23 @@ export default function DashboardPage() {
   const healthLabel = avgHealth >= 80 ? 'Excellent' : avgHealth >= 55 ? 'Good' : 'Needs Care'
 
   async function handleRevalueAll() {
-    if (!confirm(`Re-value all ${cards.length} cards? This uses AI credit and takes a few minutes. Keep the app open.`)) return
+    const keep = handPricedCards(priceSnaps)
+    const toValue = cards.filter((c) => !keep.has(c.id))
+    const kept = cards.length - toValue.length
+    const keptNote = kept > 0 ? ` ${kept} priced by hand ${kept === 1 ? 'is' : 'are'} left alone.` : ''
+    if (toValue.length === 0) {
+      setStatusMsg({ type: 'success', text: 'Every card was priced by hand, so there is nothing to re-value.' })
+      return
+    }
+    if (!confirm(`Re-value ${toValue.length} card${toValue.length !== 1 ? 's' : ''}?${keptNote} This uses AI credit and takes a few minutes. Keep the app open.`)) return
     setStatusMsg(null)
-    let total = 0
+    let total = cards.filter((c) => keep.has(c.id)).reduce((sum, c) => sum + (Number(c.current_value) || 0), 0)
     let updated = 0
     let stopReason: string | null = null
 
-    for (let i = 0; i < cards.length; i++) {
-      const card = cards[i]
-      setProgress(i + 1)
+    for (let i = 0; i < toValue.length; i++) {
+      const card = toValue[i]
+      setProgress(`${i + 1} of ${toValue.length}`)
       let value = Number(card.current_value) || 0
       try {
         const res: Response | null = stopReason ? null : await fetch('/api/revalue', {
@@ -120,11 +129,11 @@ export default function DashboardPage() {
       await supabase.from('portfolio_snapshots').insert({ total_value: total, card_count: cards.length })
       await loadData()
     }
-    const missed = cards.length - updated
+    const missed = toValue.length - updated
     setStatusMsg(
       missed === 0
-        ? { type: 'success', text: `All ${updated} cards re-valued.` }
-        : { type: 'error', text: `${updated} of ${cards.length} cards re-valued. ${stopReason ?? 'The rest kept their old values.'}` }
+        ? { type: 'success', text: `Re-valued ${updated} card${updated !== 1 ? 's' : ''}.${keptNote}` }
+        : { type: 'error', text: `${updated} of ${toValue.length} cards re-valued. ${stopReason ?? 'The rest kept their old values.'}` }
     )
     setProgress(null)
   }
@@ -184,7 +193,7 @@ export default function DashboardPage() {
           className="mt-4 w-full py-3 rounded-xl flex items-center justify-center gap-2 bg-amber-400/10 text-amber-400 text-sm font-medium border border-amber-400/20 hover:bg-amber-400/20 transition-colors disabled:opacity-60"
         >
           <RefreshIcon className={`w-4 h-4 ${revaluing ? 'animate-spin' : ''}`} />
-          {revaluing ? `Re-valuing ${progress} of ${cards.length}...` : 'Re-value All Cards'}
+          {revaluing ? `Re-valuing ${progress}...` : 'Re-value All Cards'}
         </button>
         <div className="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-zinc-800">
           {[
